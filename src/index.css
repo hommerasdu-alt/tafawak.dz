@@ -1,0 +1,48 @@
+@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Playfair+Display:ital,wght@1,400;1,700&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Cairo", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Playfair Display", ui-serif, Georgia, serif;
+  
+  --color-brand-primary: #1B2B24; 
+  --color-brand-accent: #D4AF37;  
+  --color-brand-bg: #f0fdf4;      
+  
+  /* New DzExams inspired colors */
+  --color-dz-green: #059669;
+  --color-dz-green-dark: #064e3b;
+  --color-dz-gold: #D4AF37;
+  --color-dz-gold-light: #F97316;
+  --color-dz-dark: #022c22;
+  --color-dz-card: #ffffff;
+  --color-dz-bg: #ecfdf5;
+
+  --color-dark-bg: #020617;
+  --color-dark-card: #0f172a;
+  --color-dark-border: #1e293b;
+  --color-dark-text: #f8fafc;
+}
+
+@utility gold-3d {
+  box-shadow: 
+    0 0 0 2px #d4af37,
+    0 4px 6px -1px rgba(0, 0, 0, 0.1),
+    inset 0 1px 2px 0 rgba(255, 255, 255, 0.4);
+}
+
+@utility glass-crystal {
+  @apply backdrop-blur-md bg-white/70 border-b border-dz-gold/30 shadow-[0_8px_32px_0_rgba(31,38,135,0.07)];
+}
+
+.dark .glass-crystal {
+  @apply bg-slate-900/70 border-dz-gold/20 shadow-[0_8px_32px_0_rgba(0,0,0,0.4)];
+}
+
+body {
+  @apply bg-dz-bg text-dz-dark antialiased transition-colors duration-300;
+}
+
+body.dark {
+  @apply bg-dark-bg text-dark-text;
+}
