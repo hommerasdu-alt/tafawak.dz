@@ -29,7 +29,8 @@ import {
   Landmark,
   Moon,
   Sparkles,
-  Lightbulb
+  Lightbulb,
+  Database
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { mapCodeToYear } from './utils';
@@ -110,6 +111,22 @@ export default function App() {
   const [apiSearchResults, setApiSearchResults] = React.useState<any[]>([]);
   const [recentViews, setRecentViews] = React.useState<any[]>([]);
   const [activeNav, setActiveNav] = React.useState<string | null>(null);
+  const [statsData, setStatsData] = React.useState<any[]>([]);
+
+  React.useEffect(() => {
+    const fetchStats = async () => {
+      try {
+        const resp = await fetch('/api/stats');
+        if (resp.ok) {
+          const data = await resp.json();
+          setStatsData(data);
+        }
+      } catch (e) {
+        console.error('Stats fetch failed', e);
+      }
+    };
+    fetchStats();
+  }, []);
 
   React.useEffect(() => {
     const saved = localStorage.getItem('recent_views');
@@ -527,7 +544,7 @@ export default function App() {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                {remoteFiles.slice(0, 4).length > 0 ? (
+                {remoteFiles.length > 0 ? (
                   remoteFiles.slice(0, 8).map((file, i) => (
                     <motion.div 
                       key={file.id}
@@ -562,7 +579,46 @@ export default function App() {
               </div>
             </div>
 
-            {/* Statistics Section - moved below */}
+            {/* Detailed Stats Table */}
+            {statsData.length > 0 && (
+              <div className="mt-12 bg-white dark:bg-slate-900 border-2 border-dz-gold/20 rounded-3xl overflow-hidden shadow-xl gold-3d">
+                <div className="bg-dz-green/10 p-6 border-b border-dz-gold/10">
+                  <h3 className="text-xl font-black text-dz-dark dark:text-white flex items-center gap-3">
+                    <Database className="text-dz-gold" />
+                    إحصائيات الملفات المتوفرة
+                  </h3>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-right">
+                    <thead className="bg-dz-bg dark:bg-dz-green-dark/20 text-dz-green-dark dark:text-dz-gold text-[10px] font-black uppercase tracking-widest">
+                      <tr>
+                        <th className="px-6 py-4">الطور</th>
+                        <th className="px-6 py-4">السنة</th>
+                        <th className="px-6 py-4">المادة</th>
+                        <th className="px-6 py-4 text-center">عدد الملفات</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-dz-gold/10">
+                      {statsData.slice(0, 20).map((stat, i) => (
+                        <tr key={i} className="hover:bg-dz-bg/50 dark:hover:bg-white/5 transition-colors">
+                          <td className="px-6 py-4 text-xs font-bold text-dz-dark dark:text-white">{stat.cycle}</td>
+                          <td className="px-6 py-4 text-xs font-bold text-dz-dark dark:text-white">{stat.annee}</td>
+                          <td className="px-6 py-4 text-xs font-bold text-dz-dark dark:text-white">{stat.matiere}</td>
+                          <td className="px-6 py-4 text-xs font-black text-dz-green text-center">
+                            <span className="bg-dz-green/10 px-3 py-1 rounded-full">{stat.count}</span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {statsData.length > 20 && (
+                  <div className="p-4 bg-dz-bg/30 text-center border-t border-dz-gold/5">
+                    <span className="text-[10px] font-bold text-slate-400 italic">يتم عرض أول 20 نتيجة فقط...</span>
+                  </div>
+                )}
+              </div>
+            )}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-6 mt-12 py-12 border-t-2 border-dz-gold/10">
               {[
                 { label: 'ملف تعليمي', value: '111,000+', color: 'text-dz-green', icon: Library, bg: 'bg-dz-green/10' },

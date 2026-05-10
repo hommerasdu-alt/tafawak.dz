@@ -1,11 +1,8 @@
-node_modules
-.env
-dist
+node_modules/
+build/
+dist/
+coverage/
 .DS_Store
 *.log
-
-# Fichiers temporaires Vite
-.vite
-
-# Configuration locale de l'IDE
-.vscode
+.env*
+!.env.example

@@ -8,58 +8,14 @@ import { fileURLToPath } from 'url';
 import fs from 'fs';
 import { parse } from 'csv-parse/sync';
 import { createClient } from '@supabase/supabase-js';
-import { GoogleGenerativeAI } from '@google/generative-ai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Gemini AI Configuration
-const genAI = process.env.GEMINI_API_KEY ? new GoogleGenerativeAI(process.env.GEMINI_API_KEY) : null;
-const aiModel = genAI ? genAI.getGenerativeModel({ model: "gemini-1.5-flash" }) : null;
-
-// Supabase Configuration
+  // Supabase Configuration
 const supabaseUrl = process.env.SUPABASE_URL || '';
 const supabaseKey = process.env.SUPABASE_ANON_KEY || '';
 const supabase = (supabaseUrl && supabaseKey) ? createClient(supabaseUrl, supabaseKey) : null;
-
-// --- Configuration & Helpers ---
-const SUBJECT_MAPPING: Record<string, string[]> = {
-  'arabic': ['arabe', 'ar', 'اللغة العربية', 'عربية'],
-  'french': ['fr', 'french', 'اللغة الفرنسية', 'فرنسية'],
-  'english': ['eng', 'en', 'english', 'اللغة الإنجليزية', 'انجليزية'],
-  'islamic': ['islam', 'islamic', 'التربية الإسلامية', 'العلوم الإسلامية', 'اسلامية'],
-  'history_geo': ['hist', 'histoire', 'history', 'جغرافيا', 'تاريخ'],
-  'civic': ['civic', 'hist', 'التربية المدنية', 'مدنية'],
-  'science': ['science', 'sci', 'علوم', 'العلوم الطبيعية'],
-  'primary_science': ['science', 'sci', 'التربية العلمية', 'علمية'],
-  'physics': ['physique', 'ph', 'فيزياء', 'الفيزياء'],
-  'informatics': ['info', 'informatique', 'إعلام آلي', 'اعلام'],
-  'amazigh': ['tamazigh', 'amazigh', 'الأمازيغية', 'امازيغية'],
-  'art': ['dessin', 'art', 'فنية', 'رسم'],
-  'music': ['musique', 'music', 'موسيقية', 'موسيقى'],
-  'math': ['math', 'maths', 'الرياضيات', 'رياضيات'],
-  'philosophy': ['phil', 'philosophie', 'philosophy', 'فلسفة'],
-  'accounting': ['compta', 'comptabilité', 'accounting', 'محاسبة'],
-  'law': ['droit', 'law', 'قانون'],
-  'economy': ['eco', 'economie', 'economy', 'إقتصاد', 'اقتصاد'],
-  'technology': ['tech', 'technologie', 'technology', 'تكنولوجيا']
-};
-
-/**
- * Normalise les objets provenant de différentes sources (SQL, CSV, Supabase) 
- * pour garantir une structure de réponse constante.
- */
-function mapToStandardResponse(row: any) {
-  return {
-    code_niveau: row['Année'] || row.Année || row.annee || row.Cycle || row.cycle || '',
-    matiere: row['Matière'] || row.Matiere || row.matiere || row.subject || '',
-    reference_pdf: row['Nom du fichier PDF'] || row.reference_pdf || row.nom_du_fichier_pdf || '',
-    lien_direct_drive: row['Lien direct'] || row.lien_direct || row.lien_direct_drive || row.url || '',
-    chemin_complet: row['Chemin complet'] || row.chemin_complet || row.path || ''
-  };
-}
-
-// --- Server Initialization ---
 
 async function startServer() {
   const app = express();
@@ -67,6 +23,106 @@ async function startServer() {
 
   app.use(cors());
   app.use(express.json());
+
+  // Test Supabase endpoint
+  app.get('/api/test-supabase', async (req, res) => {
+    if (!supabase) {
+      return res.status(500).json({ 
+        status: 'error', 
+        message: 'Supabase client not initialized. Check your environment variables.',
+        env: {
+          hasUrl: !!supabaseUrl,
+          hasKey: !!supabaseKey
+        }
+      });
+    }
+
+    try {
+      console.log('🧪 Testing Supabase connection...');
+      const { data, error, count } = await supabase
+        .from('lienspdfs')
+        .select('*', { count: 'exact', head: true })
+        .limit(1);
+
+      if (error) {
+        return res.status(500).json({ 
+          status: 'error', 
+          message: error.message,
+          details: error
+        });
+      }
+
+      // Also try to list columns by fetching one row fully
+      const { data: rows, error: rowError } = await supabase
+        .from('lienspdfs')
+        .select('*')
+        .limit(1);
+
+      return res.json({ 
+        status: 'success', 
+        message: 'Successfully connected to Supabase!',
+        tableCount: count,
+        sampleRow: rows && rows.length > 0 ? rows[0] : null,
+        columns: rows && rows.length > 0 ? Object.keys(rows[0]) : []
+      });
+    } catch (err: any) {
+      return res.status(500).json({ 
+        status: 'error', 
+        message: err.message 
+      });
+    }
+  });
+
+  // Stats endpoint for PDF counts
+  app.get('/api/stats', async (req, res) => {
+    try {
+      let data: any[] = [];
+      if (supabase) {
+        console.log('📊 Fetching stats from Supabase...');
+        const { data: supaData, error } = await supabase
+          .from('lienspdfs')
+          .select('Cycle, Année, Matière');
+        
+        if (error) {
+          console.warn('⚠️ Supabase stats error:', error.message);
+        } else {
+          data = supaData || [];
+        }
+      }
+
+      // If Supabase failed or returned nothing, try CSV
+      if (data.length === 0 && csvData.length > 0) {
+        console.log('📊 Using CSV for stats fallback...');
+        data = csvData;
+      }
+
+      console.log(`📊 Processing ${data.length} rows for stats...`);
+      
+      const statsMap = data.reduce((acc: any, row: any) => {
+        const cycle = row.Cycle || row.cycle || 'Inconnu';
+        const annee = row['Année'] || row.Année || row.annee || 'Inconnu';
+        const matiere = row['Matière'] || row.Matiere || row.matiere || 'Inconnu';
+        
+        const key = `${cycle}|${annee}|${matiere}`;
+        if (!acc[key]) {
+          acc[key] = { cycle, annee, matiere, count: 0 };
+        }
+        acc[key].count++;
+        return acc;
+      }, {});
+
+      const result = Object.values(statsMap).sort((a: any, b: any) => {
+        if (a.cycle !== b.cycle) return a.cycle.localeCompare(b.cycle);
+        if (a.annee !== b.annee) return a.annee.localeCompare(b.annee);
+        return a.matiere.localeCompare(b.matiere);
+      });
+
+      res.json(result);
+    } catch (err: any) {
+      console.error('❌ Stats error:', err.message);
+      res.status(500).json({ error: err.message });
+    }
+  });
 
   // Logging middleware
   app.use((req, res, next) => {
@@ -88,15 +144,6 @@ async function startServer() {
       connectTimeout: 30000 // 30 seconds timeout
     }
   };
-
-  // On ne prévient que si l'utilisateur a commencé à configurer le SQL
-  const isSqlConfigured = !!(config.user && config.database);
-  if (!isSqlConfigured) {
-    console.info('ℹ️ Source SQL Server non configurée (utilisera Supabase/CSV).');
-    if (process.env.NODE_ENV === 'production') {
-      console.error('❌ Erreur critique : Configuration SQL manquante en production.');
-    }
-  }
 
   let pool: sql.ConnectionPool | null = null;
 
@@ -130,8 +177,7 @@ async function startServer() {
   }
 
   // CSV Data loading
-  const csvFileName = process.env.CSV_FILENAME || 'Liens Pdfs de sitetafawakdz - Base de données Tafawak 98.csv';
-  const CSV_FILE_PATH = path.join(process.cwd(), csvFileName);
+  const CSV_FILE_PATH = path.join(process.cwd(), 'Liens Pdfs de sitetafawakdz - Base de données Tafawak 98.csv');
   let csvData: any[] = [];
 
   function loadCsvData() {
@@ -145,7 +191,7 @@ async function startServer() {
         });
         console.log(`✅ Loaded ${csvData.length} records from CSV fallback.`);
       } else {
-        console.info(`ℹ️ CSV local non trouvé à ${CSV_FILE_PATH} (Ignoré car vous utilisez Supabase).`);
+        console.warn(`⚠️ CSV fallback file not found at ${CSV_FILE_PATH}`);
       }
     } catch (err: any) {
       console.error('❌ Failed to load CSV data:', err.message);
@@ -162,7 +208,29 @@ async function startServer() {
       return res.status(400).json({ error: "Le paramètre 'matiere' est manquant." });
     }
 
-    const targetLabels = (SUBJECT_MAPPING[matiere] || [matiere]).map(t => t.toLowerCase());
+    const subjectMapping: Record<string, string[]> = {
+      'arabic': ['arabe', 'ar', 'اللغة العربية', 'عربية'],
+      'french': ['fr', 'french', 'اللغة الفرنسية', 'فرنسية'],
+      'english': ['eng', 'en', 'english', 'اللغة الإنجليزية', 'انجليزية'],
+      'islamic': ['islam', 'islamic', 'التربية الإسلامية', 'العلوم الإسلامية', 'اسلامية'],
+      'history_geo': ['hist', 'histoire', 'history', 'جغرافيا', 'تاريخ'],
+      'civic': ['civic', 'hist', 'التربية المدنية', 'مدنية'],
+      'science': ['science', 'sci', 'علوم', 'العلوم الطبيعية'],
+      'primary_science': ['science', 'sci', 'التربية العلمية', 'علمية'],
+      'physics': ['physique', 'ph', 'فيزياء', 'الفيزياء'],
+      'informatics': ['info', 'informatique', 'إعلام آلي', 'اعلام'],
+      'amazigh': ['tamazigh', 'amazigh', 'الأمازيغية', 'امازيغية'],
+      'art': ['dessin', 'art', 'فنية', 'رسم'],
+      'music': ['musique', 'music', 'موسيقية', 'موسيقى'],
+      'math': ['math', 'maths', 'الرياضيات', 'رياضيات'],
+      'philosophy': ['phil', 'philosophie', 'philosophy', 'فلسفة'],
+      'accounting': ['compta', 'comptabilité', 'accounting', 'محاسبة'],
+      'law': ['droit', 'law', 'قانون'],
+      'economy': ['eco', 'economie', 'economy', 'إقتصاد', 'اقتصاد'],
+      'technology': ['tech', 'technologie', 'technology', 'تكنولوجيا']
+    };
+
+    const targetLabels = (subjectMapping[matiere] || [matiere]).map(t => t.toLowerCase());
 
     // Try Supabase first
     if (supabase) {
@@ -170,27 +238,39 @@ async function startServer() {
         console.log(`🔍 Querying Supabase for subject: ${matiere}`);
         
         // Fetch all rows to handle dynamic column names (matiere/subject/etc)
-        // Optimization: Try to filter basic subjects at the DB level first
         const { data, error } = await supabase
           .from('lienspdfs')
-          .select('*')
-          .or(`matiere.ilike.%${matiere}%,subject.ilike.%${matiere}%,Matière.ilike.%${matiere}%`);
+          .select('*');
 
-        if (!error && data) {
+        if (!error && data && data.length > 0) {
           console.log(`✅ Loaded ${data.length} rows from Supabase, filtering...`);
           
           const filtered = data.filter((row: any) => {
-            const standard = mapToStandardResponse(row);
-            const rowMatiere = standard.matiere.toString().toLowerCase().trim();
-            const rowPath = standard.chemin_complet.toString().toLowerCase();
+            const rowMatiere = (
+              row['Matière'] || row.Matiere || row.matiere || 
+              row.mati_re || row.subject || row.Subject || ''
+            ).toString().toLowerCase().trim();
             
-            return targetLabels.includes(rowMatiere) || 
-                   targetLabels.some(label => rowPath.includes(`/${label}/`) || rowPath.endsWith(`/${label}`));
+            const rowPath = (
+              row['Chemin complet'] || row.chemin_complet || row.path || row.Path || ''
+            ).toString().toLowerCase();
+
+            const matchSubject = rowMatiere === matiere.toLowerCase() || targetLabels.includes(rowMatiere);
+            const matchPath = targetLabels.some(label => rowPath.includes(`/${label}`) || rowPath.includes(`/${label}/`));
+            
+            return matchSubject || matchPath;
           });
 
           if (filtered.length > 0) {
             console.log(`✨ Found ${filtered.length} matches in Supabase.`);
-            return res.json(filtered.map(mapToStandardResponse));
+            const mapped = filtered.map((row: any) => ({
+              code_niveau: row['Cycle'] || row.Cycle || row['Année'] || row.Année || '',
+              matiere: row['Matière'] || row.Matiere || row.matiere || '',
+              reference_pdf: row['Nom du fichier PDF'] || row.reference_pdf || '',
+              lien_direct_drive: row['Lien direct'] || row.lien_direct || '',
+              chemin_complet: row['Chemin complet'] || row.chemin_complet || ''
+            }));
+            return res.json(mapped);
           }
         }
         
@@ -214,7 +294,7 @@ async function startServer() {
           .query("SELECT code_niveau, matiere, reference_pdf, [Lien direct] AS lien_direct_drive FROM Liens_Pdfs__sitetafawakdz WHERE matiere = @matiere");
         
         if (result.recordset && result.recordset.length > 0) {
-          return res.json(result.recordset.map(mapToStandardResponse));
+          return res.json(result.recordset);
         }
       }
     } catch (err: any) {
@@ -224,40 +304,24 @@ async function startServer() {
     // Final Fallback to CSV
     console.log(`📂 Searching in CSV for subject: ${matiere}`);
     const filtered = csvData.filter(row => {
-      const standard = mapToStandardResponse(row);
-      const rowMatiere = standard.matiere.toString().toLowerCase().trim();
-      const rowPath = standard.chemin_complet.toString().toLowerCase();
+      const rowMatiere = (row.Matière || row.matiere || row.MATIERE || row.Subject || '').toLowerCase().trim();
+      const rowPath = (row['Chemin complet'] || row.chemin_complet || '').toLowerCase();
       
-      return targetLabels.includes(rowMatiere) || 
-             targetLabels.some(label => rowPath.includes(`/${label}/`) || rowPath.endsWith(`/${label}`));
+      const matchSubject = rowMatiere === matiere.toLowerCase() || targetLabels.includes(rowMatiere);
+      const matchPath = targetLabels.some(label => rowPath.includes(`/${label}`) || rowPath.includes(`/${label}/`));
+      
+      return matchSubject || matchPath;
     });
 
-    res.json(filtered.map(mapToStandardResponse));
-  });
+    const mapped = filtered.map(row => ({
+      code_niveau: row.Cycle || row.Cycle || row.cycle || row.Année || row.annee || '',
+      matiere: row.Matière || row.matiere || '',
+      reference_pdf: row['Nom du fichier PDF'] || row.reference_pdf || '',
+      lien_direct_drive: row['Lien direct'] || row.lien_direct_drive || '',
+      chemin_complet: row['Chemin complet'] || row.chemin_complet || ''
+    }));
 
-  // Gemini AI Chat Route (Secured)
-  app.post("/api/ai/chat", async (req, res) => {
-    const { prompt } = req.body;
-
-    if (!aiModel) {
-      return res.status(503).json({ error: "Le service IA n'est pas configuré sur le serveur." });
-    }
-
-    if (!prompt) {
-      return res.status(400).json({ error: "Le prompt est requis." });
-    }
-
-    try {
-      console.log(`🤖 AI Request received: ${prompt.substring(0, 50)}...`);
-      const result = await aiModel.generateContent(prompt);
-      const response = await result.response;
-      const text = response.text();
-      
-      res.json({ message: text });
-    } catch (error: any) {
-      console.error("❌ Gemini API Error:", error);
-      res.status(500).json({ error: "Erreur lors de la génération de la réponse par l'IA." });
-    }
+    res.json(mapped);
   });
 
   app.get("/api/search", async (req, res) => {
@@ -266,21 +330,25 @@ async function startServer() {
 
     if (supabase) {
       try {
-        console.log(`🔍 Supabase global search (optimized): ${query}`);
-        // We still need a broad search but we can limit fields or use text search if configured in Supabase
+        console.log(`🔍 Supabase global search: ${query}`);
         const { data, error } = await supabase
           .from('lienspdfs')
-          .select('*')
-          .limit(1000); // Safety limit
+          .select('*');
         
         if (!error && data && data.length > 0) {
           const filtered = data.filter((row: any) => {
-            // Deep search in all values of the object
-            const text = JSON.stringify(row).toLowerCase();
-            return text.includes(query);
+             const text = JSON.stringify(row).toLowerCase();
+             return text.includes(query);
           }).slice(0, 50);
 
-          return res.json(filtered.map(mapToStandardResponse));
+          const mapped = filtered.map((row: any) => ({
+            code_niveau: row['Cycle'] || row.Cycle || row['Année'] || row.Année || '',
+            matiere: row['Matière'] || row.Matiere || row.matiere || '',
+            reference_pdf: row['Nom du fichier PDF'] || row.reference_pdf || '',
+            lien_direct_drive: row['Lien direct'] || row.lien_direct || '',
+            chemin_complet: row['Chemin complet'] || row.chemin_complet || ''
+          }));
+          return res.json(mapped);
         }
       } catch (e) {
         console.warn('Supabase search failed', e);
@@ -292,7 +360,15 @@ async function startServer() {
       return text.includes(query);
     }).slice(0, 30);
 
-    res.json(csvResults.map(mapToStandardResponse));
+    const mappedCsv = csvResults.map(row => ({
+      code_niveau: row.Cycle || row.Cycle || row.cycle || row.Année || row.annee || '',
+      matiere: row.Matière || row.matiere || '',
+      reference_pdf: row['Nom du fichier PDF'] || row.reference_pdf || '',
+      lien_direct_drive: row['Lien direct'] || row.lien_direct_drive || '',
+      chemin_complet: row['Chemin complet'] || row.chemin_complet || ''
+    }));
+
+    res.json(mappedCsv);
   });
 
   // Catch-all for unknown /api routes to prevent Vite HTML fallback
@@ -320,6 +396,4 @@ async function startServer() {
   });
 }
 
-startServer().catch(err => {
-  console.error("❌ Erreur fatale au démarrage du serveur :", err);
-});
+startServer();
